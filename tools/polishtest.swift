@@ -19,5 +19,7 @@ struct PolishTest {
         while !done {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
+        // A reply later than the deadline is still worth seeing in the log.
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
     }
 }

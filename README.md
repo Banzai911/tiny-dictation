@@ -169,7 +169,7 @@ recognizer, which heard the intonation. Two channels are tried in turn:
 2. A local OpenCode service, found automatically through the OpenCode CLI, which runs the
    request on an OpenCode Go subscription.
 
-A reply usually takes 1–2 s. If neither channel answers, the raw transcript is inserted.
+A reply usually takes 1–2 s. If neither channel answers within 15 s, the raw transcript is inserted.
 Turn `Clean up text (DeepSeek / OpenCode)` off for a fully local pipeline.
 
 ### Privacy

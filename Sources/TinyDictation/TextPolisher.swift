@@ -31,7 +31,7 @@ final class TextPolisher {
     private static let markCharacters = "?.!"
 
     /// Total time for both channels: dictation does not wait for cleanup longer than this.
-    private static let deadline: TimeInterval = 6
+    private static let deadline: TimeInterval = 15
 
     private let lock = NSLock()
 
@@ -98,7 +98,7 @@ final class TextPolisher {
 
         var request = URLRequest(url: url.appendingPathComponent("api/experimental/generate/text"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 8
+        request.timeoutInterval = Self.deadline
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let credentials = Data("opencode:\(password)".utf8).base64EncodedString()
         request.setValue("Basic \(credentials)", forHTTPHeaderField: "Authorization")
@@ -154,7 +154,8 @@ final class TextPolisher {
 
         var request = URLRequest(url: Self.apiURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 10
+        // Short, so the subscription fallback still fits into the overall deadline.
+        request.timeoutInterval = 5
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
@@ -177,6 +178,14 @@ final class TextPolisher {
                   !corrected.isEmpty else {
                 completion(nil)
                 return
+            }
+            if let usage = payload["usage"] as? [String: Any] {
+                NSLog(
+                    "Text cleanup: DeepSeek API tokens: input %d (cached %d), output %d",
+                    usage["prompt_tokens"] as? Int ?? 0,
+                    usage["prompt_cache_hit_tokens"] as? Int ?? 0,
+                    usage["completion_tokens"] as? Int ?? 0
+                )
             }
             completion(Self.clean(corrected))
         }.resume()
