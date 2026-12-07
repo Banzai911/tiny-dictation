@@ -239,4 +239,7 @@ test suite.
 
 - [tinyasr](https://github.com/dkaraush/tinyasr) and its models — GPL-3.0-or-later.
 - [Silero VAD](https://github.com/snakers4/silero-vad) — MIT.
-- Models were trained partly on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0).
+- Models were trained primarily on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0).
+
+Tiny Dictation is an independent project, not affiliated with or endorsed by the authors of
+tinyasr, other projects with similar names, Apple, DeepSeek or OpenCode.
