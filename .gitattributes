@@ -1,0 +1,4 @@
+# tinyasr is a vendored copy of https://github.com/dkaraush/tinyasr (GPL-3.0).
+# Keep GitHub's language statistics focused on the app itself.
+native/tinyasr/**            linguist-vendored
+Sources/TinyDictation/tinyasr.h linguist-vendored
