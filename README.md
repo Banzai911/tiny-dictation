@@ -22,7 +22,7 @@ model (63M parameters). Audio never leaves the machine: the model takes ~36 MB o
 - **Russian, English, or both**, switchable from the menu.
 - **Ducks playing audio** during recording and restores the volume afterwards, including
   the separate call-mode volume of a Bluetooth headset.
-- **Optional cleanup via OpenCode Go**: removes filler words, fixes punctuation
+- **Optional cleanup via DeepSeek or OpenCode Go**: removes filler words, fixes punctuation
   and grammar. It is off by default and is the only step that can send text off the Mac — see
   [Privacy](#privacy).
 - Menu-bar app: no Dock icon, no settings window.
@@ -137,7 +137,7 @@ keeps them across rebuilds.
   - `Start dictation` / `Stop and insert` — start dictation or stop and insert;
   - `Insert last transcript` — insert the last transcript again;
   - `Language` — Russian, English, or both;
-  - `Clean up text (OpenCode)` — cleanup on or off;
+  - `Clean up text (DeepSeek / OpenCode)` — cleanup on or off;
   - `Check permissions…` — permission status;
   - `Quit`.
 
@@ -163,17 +163,35 @@ trailing space is added so that the next dictation does not stick to this one.
 Cleanup is off by default; turn it on in the menu. The transcript then goes to a language model that returns it tidied
 up: no filler words or repetitions, corrected spelling, punctuation and word forms. The
 meaning, numbers and names are preserved, and the final punctuation mark is taken from the
-recognizer, which heard the intonation. The request goes to a local OpenCode service, found automatically
-through the OpenCode CLI, which runs it on an OpenCode Go subscription.
+recognizer, which heard the intonation. Two channels are tried in turn:
 
-A reply usually takes 3–12 s. If there is none within 15 s, the raw transcript is inserted.
-Turn `Clean up text (OpenCode)` off for a fully local pipeline.
+1. The DeepSeek API (`api.deepseek.com`) with a key — see [DeepSeek key](#deepseek-key).
+2. A local OpenCode service, found automatically through the OpenCode CLI, which runs the
+   request on an OpenCode Go subscription.
+
+A reply usually takes 1–2 s. If neither channel answers within 15 s, the raw transcript is inserted.
+Turn `Clean up text (DeepSeek / OpenCode)` off for a fully local pipeline.
 
 ### Privacy
 
 Recognition is always local: audio never leaves the Mac. Only the transcript can leave the
-machine, and only after you turn cleanup on and OpenCode is available. No
+machine, and only after you turn cleanup on and one of its channels is available. No
 telemetry.
+
+## DeepSeek key
+
+The key is never stored in the repository or inside the `.app`: the app reads it from the
+environment or from `~/.config/deepseek/deepseek.env` each time it needs it.
+
+```bash
+install -d -m 700 ~/.config/deepseek
+install -m 600 docs/deepseek.env.example ~/.config/deepseek/deepseek.env
+$EDITOR ~/.config/deepseek/deepseek.env
+```
+
+`DEEPSEEK_API_KEY_PERS` is preferred over `DEEPSEEK_API_KEY`, and a variable from the
+environment wins over the file. Environment variables reach the app only when it is started
+from a terminal, not from Finder. `.gitignore` excludes `*.env`.
 
 ## Repository layout
 

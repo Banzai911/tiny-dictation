@@ -1,8 +1,8 @@
 import Foundation
 
 /// Cleans up the transcript with DeepSeek: removes slips and filler words, joins broken
-/// phrases, fixes punctuation and case. Runs on an OpenCode Go subscription; if it is
-/// unavailable, the original text is returned.
+/// phrases, fixes punctuation and case. Two channels: the DeepSeek API with a key, then an
+/// OpenCode Go subscription. If both are unavailable, the original text is returned.
 final class TextPolisher {
     static var isEnabled: Bool {
         get {
@@ -18,13 +18,19 @@ final class TextPolisher {
     private static let subscriptionModel = "deepseek-v4.1-flash"
     private static let subscriptionProvider = "opencode-go"
 
+    /// Direct DeepSeek API: the same flash model as in the subscription. Reasoning is off —
+    /// text cleanup does not need it and it only adds seconds to every dictation.
+    private static let apiModel = "deepseek-flash"
+    private static let apiReasoning = "none"
+    private static let apiURL = URL(string: "https://api.deepseek.com/chat/completions")!
+
     /// Until this date the subscription is skipped: the server said the limit is used up.
     /// Capped at an hour, so the subscription comes back without restarting the app.
     private static var subscriptionBlockedUntil: Date?
 
     private static let markCharacters = "?.!"
 
-    /// Total time for cleanup: dictation does not wait for cleanup longer than this.
+    /// Total time for both channels: dictation does not wait for cleanup longer than this.
     private static let deadline: TimeInterval = 15
 
     private let lock = NSLock()
@@ -51,16 +57,30 @@ final class TextPolisher {
         }
         // Off the main thread: finding the OpenCode service starts a process and waits for it.
         DispatchQueue.global(qos: .userInitiated).async {
-            self.subscriptionEdit(text, language: language) { result in
+            self.edit(text, language: language) { result in
                 let fixed = result.map { Self.withFinalMark(of: text, in: $0) } ?? text
                 DispatchQueue.main.async { finish(fixed) }
             }
         }
     }
 
-    // MARK: - Subscription
+    // MARK: - Channels
 
-    /// Local OpenCode service → OpenCode Go subscription.
+    private func edit(_ text: String, language: String, completion: @escaping (String?) -> Void) {
+        apiEdit(text, language: language) { [weak self] result in
+            if let result {
+                completion(result)
+                return
+            }
+            guard let self else {
+                completion(nil)
+                return
+            }
+            self.subscriptionEdit(text, language: language, completion: completion)
+        }
+    }
+
+    /// Channel 2: local OpenCode service → OpenCode Go subscription.
     private func subscriptionEdit(
         _ text: String,
         language: String,
@@ -72,7 +92,6 @@ final class TextPolisher {
             return
         }
         guard let url = serviceURL(), let password = servicePassword() else {
-            NSLog("Text cleanup: OpenCode service address or password not found")
             completion(nil)
             return
         }
@@ -92,9 +111,8 @@ final class TextPolisher {
             ],
         ])
 
-        let started = Date()
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            NSLog("Text cleanup: OpenCode replied after %.1f s", Date().timeIntervalSince(started))
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            guard let self else { return }
 
             if error != nil, retry {
                 // The service may have restarted on another port — look the address up again.
@@ -106,7 +124,6 @@ final class TextPolisher {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard let data,
                   let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                NSLog("Text cleanup: no JSON from %@, HTTP %d, %@", url.absoluteString, status, error?.localizedDescription ?? "no error")
                 completion(nil)
                 return
             }
@@ -123,10 +140,54 @@ final class TextPolisher {
                 let retryAfter = (payload["retryAfterMs"] as? Double) ?? 3_600_000
                 self.blockSubscription(for: min(retryAfter / 1000, 3600))
                 NSLog("Text cleanup: subscription rate limit, next attempt in an hour")
-            } else {
-                NSLog("Text cleanup: no text from %@, HTTP %d: %@", url.absoluteString, status, String(describing: payload))
             }
             completion(nil)
+        }.resume()
+    }
+
+    /// Channel 1: direct DeepSeek API with the key from ~/.config/deepseek/deepseek.env.
+    private func apiEdit(_ text: String, language: String, completion: @escaping (String?) -> Void) {
+        guard let key = Self.apiKey() else {
+            completion(nil)
+            return
+        }
+
+        var request = URLRequest(url: Self.apiURL)
+        request.httpMethod = "POST"
+        // Short, so the subscription fallback still fits into the overall deadline.
+        request.timeoutInterval = 5
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "model": Self.apiModel,
+            "reasoning_effort": Self.apiReasoning,
+            "temperature": 0.3,
+            "messages": [
+                ["role": "system", "content": Self.instruction(language: language)],
+                ["role": "user", "content": text],
+            ],
+        ])
+
+        URLSession.shared.dataTask(with: request) { data, _, error in
+            guard error == nil,
+                  let data,
+                  let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let choices = payload["choices"] as? [[String: Any]],
+                  let message = choices.first?["message"] as? [String: Any],
+                  let corrected = message["content"] as? String,
+                  !corrected.isEmpty else {
+                completion(nil)
+                return
+            }
+            if let usage = payload["usage"] as? [String: Any] {
+                NSLog(
+                    "Text cleanup: DeepSeek API tokens: input %d (cached %d), output %d",
+                    usage["prompt_tokens"] as? Int ?? 0,
+                    usage["prompt_cache_hit_tokens"] as? Int ?? 0,
+                    usage["completion_tokens"] as? Int ?? 0
+                )
+            }
+            completion(Self.clean(corrected))
         }.resume()
     }
 
@@ -252,6 +313,37 @@ final class TextPolisher {
             }
         }
         return text
+    }
+
+    // MARK: - Direct API key
+
+    /// The key may be stored under two names: PERS first, then the plain one.
+    private static let keyNames = ["DEEPSEEK_API_KEY_PERS", "DEEPSEEK_API_KEY"]
+
+    private static func apiKey() -> String? {
+        for name in keyNames {
+            if let value = ProcessInfo.processInfo.environment[name], !value.isEmpty {
+                return value
+            }
+        }
+
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let file = home.appendingPathComponent(".config/deepseek/deepseek.env")
+        guard let content = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+
+        var values: [String: String] = [:]
+        for line in content.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let equals = trimmed.firstIndex(of: "=") else { continue }
+            let name = String(trimmed[..<equals])
+            let value = String(trimmed[trimmed.index(after: equals)...])
+                .trimmingCharacters(in: .whitespaces)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            if !value.isEmpty {
+                values[name] = value
+            }
+        }
+        return keyNames.compactMap { values[$0] }.first
     }
 
     // MARK: - Local OpenCode service
