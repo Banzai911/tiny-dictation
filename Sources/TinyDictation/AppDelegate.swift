@@ -370,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let polish = NSMenuItem(title: "Clean up text (DeepSeek / OpenCode)", action: #selector(togglePolish(_:)), keyEquivalent: "")
+        let polish = NSMenuItem(title: "Clean up text (OpenCode)", action: #selector(togglePolish(_:)), keyEquivalent: "")
         polish.target = self
         polish.state = TextPolisher.isEnabled ? .on : .off
         menu.addItem(polish)
