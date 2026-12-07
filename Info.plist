@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>ru</string>
+    <string>en</string>
     <key>CFBundleExecutable</key>
     <string>TinyDictation</string>
     <key>CFBundleIconFile</key>
@@ -27,7 +27,7 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Приложение записывает голос с микрофона, чтобы распознать его на этом Mac.</string>
+    <string>Tiny Dictation records the microphone to recognize your speech on this Mac.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

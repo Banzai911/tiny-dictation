@@ -1,5 +1,5 @@
-// Тестовый прогон распознавания на аудиофайле тем же способом, что и в приложении.
-// Использование: transcribe <модель-директория> <аудиофайл> [языки]
+// Test recognition of an audio file, the same way the app does it.
+// Usage: transcribe <model-dir> <audio-file> [languages]
 import AVFoundation
 import Foundation
 

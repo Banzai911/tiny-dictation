@@ -1,7 +1,7 @@
 import AppKit
 
-/// Диктовка удержанием правой клавиши Option: нажал — говорю, отпустил — текст уходит в активное приложение.
-/// Глобальный монитор клавиш требует разрешения «Мониторинг ввода».
+/// Push-to-talk on the right Option key: press to speak, release to send the text to the active app.
+/// The global key monitor requires the Input Monitoring permission.
 final class HoldToTalk {
     var onStart: (() -> Void)?
     var onStop: (() -> Void)?
@@ -38,7 +38,7 @@ final class HoldToTalk {
     func handleFlags(_ keyCode: UInt16, _ flags: NSEvent.ModifierFlags) {
         if keyCode == Self.rightOptionKeyCode {
             if flags.contains(.option) {
-                // Не начинаем, если правая Option — часть сочетания с Cmd/Ctrl.
+                // Do not start if right Option is part of a Cmd/Ctrl shortcut.
                 guard !holding,
                       !flags.contains(.command),
                       !flags.contains(.control) else { return }
@@ -57,7 +57,7 @@ final class HoldToTalk {
         }
     }
 
-    /// Любая клавиша во время удержания — это сочетание или набор символа, а не диктовка.
+    /// Any key pressed while holding means a shortcut or a typed symbol, not dictation.
     func handleKey() {
         guard holding else { return }
         cancel()

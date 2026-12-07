@@ -1,4 +1,4 @@
-// Проверка правки текста: ./build/polishtest [фраза]
+// Checks text cleanup: ./build/polishtest [phrase]
 import Foundation
 
 @main

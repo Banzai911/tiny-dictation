@@ -1,25 +1,25 @@
 import AVFoundation
 import Foundation
 
-/// Обёртка над tinyasr: загрузка моделей, сессия распознавания, сборка текста.
+/// Wrapper around tinyasr: model loading, recognition session, text assembly.
 final class SpeechEngine {
     private var models: OpaquePointer?
     private var session: OpaquePointer?
     private var committed: [String] = []
     private var partial: String = ""
     private var pending: [Float] = []
-    /// Вся запись целиком: по ней в конце делается второй, полноконтекстный проход.
+    /// The whole recording: the second, full-context pass runs over it at the end.
     private var recorded: [Float] = []
-    /// Длиннее пяти минут: запись обрезана, полный проход по ней врал бы про конец фразы.
+    /// Longer than five minutes: the recording is cut, a full pass would get the ending wrong.
     private var recordedTruncated = false
     private var languages = "ru"
     private var chunkSamples = 1600
     private let queue = DispatchQueue(label: "ru.tinydictation.asr", qos: .userInteractive)
 
-    /// Пять минут: дальше полноконтекстный проход не запускаем — это уже не диктовка, а запись.
+    /// Five minutes: beyond that no full-context pass — it is a recording, not dictation.
     private static let maxRecordedSamples = 16_000 * 300
 
-    /// Живой текст (окончательный + недописанное предложение). Вызывается на главном потоке.
+    /// Live text (final plus the unfinished sentence). Called on the main thread.
     var onUpdate: ((String) -> Void)?
 
     private(set) var isLoaded = false
@@ -87,7 +87,7 @@ final class SpeechEngine {
         }
     }
 
-    /// Прервать запись без распознавания: сессия освобождается, накопленный текст выбрасывается.
+    /// Abort without recognition: the session is released and the collected text is dropped.
     func cancel() {
         queue.async { [self] in
             if let session {
@@ -123,8 +123,8 @@ final class SpeechEngine {
                 text = partial
             }
 
-            // Второй проход видит фразу целиком, а не по куску, поэтому увереннее выбирает
-            // между похожими словами («есть ли» против «если»). Стоит десятые доли секунды.
+            // The second pass sees the whole phrase rather than chunks, so it chooses between
+            // similar-sounding words more reliably. It costs a few tenths of a second.
             let whole = fullPass()
             if !whole.isEmpty {
                 text = whole
@@ -137,9 +137,9 @@ final class SpeechEngine {
         }
     }
 
-    /// Полноконтекстный проход: вся запись разом, тем же движком и той же моделью.
-    /// Пустая строка — если аудио не влезло в лимит или движок ничего не вернул: тогда
-    /// остаётся текст стрима, чтобы диктовка в любом случае что-то вставила.
+    /// Full-context pass: the whole recording at once, same engine and model.
+    /// Empty if the audio exceeded the limit or the engine returned nothing: the streaming
+    /// text is kept then, so that dictation always inserts something.
     private func fullPass() -> String {
         guard let models, !recorded.isEmpty, !recordedTruncated else { return "" }
         guard let file = tinyasr_file_new(models, recorded, recorded.count, languages, 4) else { return "" }
@@ -175,7 +175,7 @@ final class SpeechEngine {
                 for word in Self.words(from: event["words"]) {
                     committed.append(word)
                 }
-                // Окончательный текст заменил недописанное предложение.
+                // The final text replaced the unfinished sentence.
                 partial = ""
                 changed = true
             case "partial":
@@ -218,7 +218,7 @@ enum EngineError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .model(let reason):
-            return "Не удалось загрузить модель: \(reason)"
+            return "Could not load the model: \(reason)"
         }
     }
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Рисует иконку Tiny Dictation: микрофон на круглом градиентном квадрате.
+"""Draws the Tiny Dictation icon: a microphone on a rounded gradient square.
 
-Запуск: python3 scripts/make-icon.py
-Результат: assets/AppIcon.icns (промежуточный .iconset остаётся в build/).
+Usage: python3 scripts/make-icon.py
+Output: assets/AppIcon.icns (the intermediate .iconset stays in build/).
 """
 import pathlib
 import subprocess
@@ -11,15 +11,15 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-BASE = 1024        # все размеры ниже заданы для канвы 1024
-MASTER = BASE * 2  # рисуем вдвое крупнее и уменьшаем — края остаются гладкими
+BASE = 1024        # all sizes below are given for a 1024 canvas
+MASTER = BASE * 2  # draw twice as large and scale down to keep edges smooth
 
-# Отступ от краёв канвы и радиус скругления — пропорции иконок macOS.
+# Canvas margin and corner radius follow macOS icon proportions.
 PADDING = 100
 RADIUS = 232
 
-TOP = (96, 116, 255)      # индиго сверху
-BOTTOM = (58, 40, 168)    # фиолетово-синий снизу
+TOP = (96, 116, 255)      # indigo at the top
+BOTTOM = (58, 40, 168)    # violet blue at the bottom
 MIC = (255, 255, 255)
 
 
@@ -36,7 +36,7 @@ def gradient(size: int) -> Image.Image:
 
 
 def draw_body(size: int) -> Image.Image:
-    """Плашка иконки: тень, градиент, мягкий блик сверху."""
+    """Icon plate: shadow, gradient, soft highlight on top."""
     from PIL import ImageChops
 
     k = size / BASE
@@ -69,7 +69,7 @@ def draw_body(size: int) -> Image.Image:
 
 
 def draw_mic(size: int) -> Image.Image:
-    """Микрофон: капсула, дужка, стойка. Без мелких деталей — их съедает 16 px."""
+    """Microphone: capsule, yoke, stand. No fine details — they vanish at 16 px."""
     k = size / BASE
     layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
@@ -126,7 +126,7 @@ def main() -> None:
         ["iconutil", "-c", "icns", str(iconset), "-o", str(assets / "AppIcon.icns")],
         check=True,
     )
-    print(f"Готово: {assets / 'AppIcon.icns'}")
+    print(f"Done: {assets / 'AppIcon.icns'}")
 
 
 if __name__ == "__main__":

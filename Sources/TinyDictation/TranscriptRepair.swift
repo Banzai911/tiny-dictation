@@ -1,11 +1,11 @@
 import Foundation
 
-/// Локальная правка известных склеек распознавания: работает до редактора и без сети.
+/// Local fix for a known recognition glitch: runs before the cleanup and needs no network.
 ///
-/// Модель на 63 М параметров иногда сливает два коротких слова в одно, и фраза ломается:
-/// вместо «посмотри, есть ли где бесплатно» приходит «посмотри, если где бесплатно».
-/// Настоящее «если» остаётся в живых оборотах («если что», «если где-то»), поэтому правило
-/// цепляется только за «если» + где/куда/когда без «-то» и «-нибудь».
+/// The 63M-parameter model sometimes merges two short Russian words, breaking the phrase:
+/// "есть ли где" ("is there anywhere") arrives as "если где" ("if where").
+/// A genuine "если" ("if") stays in common phrases, so the rule only matches
+/// "если" + где/куда/когда without the "-то" and "-нибудь" suffixes.
 enum TranscriptRepair {
     private static let gluedEstLi = try! NSRegularExpression(
         pattern: "(?<![\\p{L}-])([Ее])сли\\s+(?=(?:где|куда|когда)(?![\\p{L}-]))"

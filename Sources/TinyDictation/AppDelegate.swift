@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var statusItem: NSStatusItem!
+    private let menu = NSMenu()
     private var hotKey: HotKey?
     private let hold = HoldToTalk()
     private let engine = SpeechEngine()
@@ -31,12 +32,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Если прошлый запуск оборвался во время диктовки, звук остался приглушённым.
+        // If the previous run stopped mid-dictation, the volume was left lowered.
         ducker.restoreLeftoverFromPreviousRun()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        updateIcon()
+        // Order matters: updateIcon reads the menu items.
         updateMenu()
+        updateIcon()
 
         hold.onStart = { [weak self] in self?.beginDictation() }
         hold.onStop = { [weak self] in self?.endDictation() }
@@ -57,22 +59,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ducker.restore()
     }
 
-    // MARK: - Модель
+    // MARK: - Model
 
     private func loadModels() {
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             do {
                 let directory = try modelDirectory()
                 try engine.loadModels(from: directory)
-                NSLog("Модель tinyasr загружена: %@", directory.path)
+                NSLog("tinyasr model loaded: %@", directory.path)
                 DispatchQueue.main.async { [self] in
                     updateIcon()
                 }
             } catch {
                 DispatchQueue.main.async {
                     self.showError(
-                        "Модель не загрузилась",
-                        error.localizedDescription + "\n\nОжидаемые файлы: en-ru-uk.tzf и silero_vad.onnx."
+                        "Model failed to load",
+                        error.localizedDescription + "\n\nExpected files: en-ru-uk.tzf and silero_vad.onnx."
                     )
                 }
             }
@@ -92,10 +94,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if FileManager.default.fileExists(atPath: local.appendingPathComponent("en-ru-uk.tzf").path) {
             return local
         }
-        throw EngineError.model("файлы модели не найдены рядом с приложением")
+        throw EngineError.model("model files were not found")
     }
 
-    // MARK: - Диктовка
+    // MARK: - Dictation
 
     @objc private func toggleDictation() {
         switch state {
@@ -130,8 +132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.onSamples = { [weak self] samples in
             self?.engine.append(samples: samples)
         }
-        // Музыку приглушаем до старта записи: как только микрофон включится, звучит уже
-        // гарнитура, и понять, играло ли что-то до неё, будет нельзя.
+        // Duck before recording starts: once the microphone is on, the headset has already
+        // switched modes and there is no telling whether anything was playing before.
         ducker.duck()
         do {
             try audio.start()
@@ -139,11 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ducker.restore()
             engine.cancel()
             state = .idle
-            showError("Запись не началась", error.localizedDescription)
+            showError("Recording did not start", error.localizedDescription)
             return
         }
 
-        // Подсказку показываем с задержкой: короткое нажатие не должно мигать на экране.
+        // The HUD is delayed so that a short tap does not make it flash.
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.state == .recording else { return }
             self.hud.show()
@@ -222,26 +224,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateIcon() {
         let name = state == .idle ? "mic" : "mic.fill"
-        statusItem.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Диктовка")
+        statusItem.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Dictation")
         statusItem.button?.image?.isTemplate = true
         statusItem.button?.contentTintColor = state == .idle ? nil : .systemRed
         updateMenuState()
     }
 
-    /// В меню подсказываем тот способ, который сейчас работает: удержание правой Option
-    /// при разрешённом мониторинге ввода, иначе запасное сочетание, которое регистрируется всегда.
+    /// The menu hints at the method that works right now: holding right Option when Input
+    /// Monitoring is granted, otherwise the fallback shortcut, which always registers.
     private var dictationHint: String {
-        CGPreflightListenEventAccess() ? "удерживать правую ⌥" : "⌥⌘D"
+        CGPreflightListenEventAccess() ? "hold right ⌥" : "⌥⌘D"
     }
 
     private func updateMenuState() {
-        guard let menu = statusItem.menu else { return }
-        menu.item(at: 0)?.title = state == .idle ? "Начать диктовку (\(dictationHint))" : "Остановить и вставить"
+        menu.item(at: 0)?.title = state == .idle ? "Start dictation (\(dictationHint))" : "Stop and insert"
         menu.item(at: 0)?.isEnabled = engine.isLoaded
         menu.item(at: 1)?.isEnabled = !lastText.isEmpty
     }
 
-    // MARK: - Разрешения
+    // MARK: - Permissions
 
     private func requestMicrophoneAccess() {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else { return }
@@ -257,8 +258,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return false
         default:
             showError(
-                "Нет доступа к микрофону",
-                "Разрешите микрофон в «Системные настройки → Конфиденциальность и безопасность → Микрофон»."
+                "No microphone access",
+                "Allow microphone access in System Settings → Privacy & Security → Microphone."
             )
             openSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
             return false
@@ -279,15 +280,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func offerInputMonitoring() {
         let alert = NSAlert()
-        alert.messageText = "Нужен «Мониторинг ввода»"
+        alert.messageText = "Input Monitoring is required"
         alert.informativeText = """
-        Чтобы диктовка начиналась по удержанию правой клавиши Option, разрешите приложению \
-        «Мониторинг ввода»: Системные настройки → Конфиденциальность и безопасность → Мониторинг ввода.
+        To start dictation by holding the right Option key, allow the app to use Input \
+        Monitoring: System Settings → Privacy & Security → Input Monitoring.
 
-        Без этого разрешения остаётся сочетание ⌥⌘D. После выдачи разрешения приложение нужно перезапустить.
+        Without this permission the ⌥⌘D shortcut still works. Restart the app after granting it.
         """
-        alert.addButton(withTitle: "Открыть настройки")
-        alert.addButton(withTitle: "Позже")
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Later")
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             openSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
@@ -297,15 +298,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func offerAccessibility() {
         TextInserter.requestPermission()
         let alert = NSAlert()
-        alert.messageText = "Текст скопирован, но не вставлен"
+        alert.messageText = "Text copied, but not pasted"
         alert.informativeText = """
-        Чтобы приложение вставляло текст само, разрешите ему «Универсальный доступ»: \
-        Системные настройки → Конфиденциальность и безопасность → Универсальный доступ.
+        To let the app paste text by itself, allow it in Accessibility: \
+        System Settings → Privacy & Security → Accessibility.
 
-        Текст уже в буфере обмена — вставьте его через ⌘V.
+        The text is already on the clipboard — paste it with ⌘V.
         """
-        alert.addButton(withTitle: "Открыть настройки")
-        alert.addButton(withTitle: "Позже")
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Later")
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             openSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
@@ -313,17 +314,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showPermissionState() {
-        let monitoring = CGPreflightListenEventAccess() ? "разрешён" : "нет"
-        let accessibility = TextInserter.isTrusted ? "разрешён" : "нет"
+        let monitoring = CGPreflightListenEventAccess() ? "granted" : "not granted"
+        let accessibility = TextInserter.isTrusted ? "granted" : "not granted"
         let alert = NSAlert()
-        alert.messageText = "Разрешения"
+        alert.messageText = "Permissions"
         alert.informativeText = """
-        Мониторинг ввода (правая Option): \(monitoring)
-        Универсальный доступ (вставка текста): \(accessibility)
+        Input Monitoring (right Option): \(monitoring)
+        Accessibility (pasting text): \(accessibility)
         """
-        alert.addButton(withTitle: "Открыть «Мониторинг ввода»")
-        alert.addButton(withTitle: "Открыть «Универсальный доступ»")
-        alert.addButton(withTitle: "Закрыть")
+        alert.addButton(withTitle: "Open Input Monitoring")
+        alert.addButton(withTitle: "Open Accessibility")
+        alert.addButton(withTitle: "Close")
         NSApp.activate(ignoringOtherApps: true)
         switch alert.runModal() {
         case .alertFirstButtonReturn:
@@ -335,13 +336,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Меню
+    // MARK: - Menu
 
     private func updateMenu() {
-        let menu = NSMenu()
-
         let start = NSMenuItem(
-            title: state == .idle ? "Начать диктовку (\(dictationHint))" : "Остановить и вставить",
+            title: state == .idle ? "Start dictation (\(dictationHint))" : "Stop and insert",
             action: #selector(toggleDictation),
             keyEquivalent: ""
         )
@@ -349,16 +348,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         start.isEnabled = engine.isLoaded
         menu.addItem(start)
 
-        let retry = NSMenuItem(title: "Вставить последний текст", action: #selector(insertLast), keyEquivalent: "")
+        let retry = NSMenuItem(title: "Insert last transcript", action: #selector(insertLast), keyEquivalent: "")
         retry.target = self
         retry.isEnabled = !lastText.isEmpty
         menu.addItem(retry)
 
         menu.addItem(.separator())
 
-        let languageItem = NSMenuItem(title: "Язык", action: nil, keyEquivalent: "")
+        let languageItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
         let languageMenu = NSMenu()
-        let options = [("ru", "Русский"), ("en", "English"), ("ru,en", "Русский + English")]
+        let options = [("ru", "Russian"), ("en", "English"), ("ru,en", "Russian + English")]
         for (code, title) in options {
             let item = NSMenuItem(title: title, action: #selector(selectLanguage(_:)), keyEquivalent: "")
             item.target = self
@@ -371,20 +370,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let polish = NSMenuItem(title: "Проверять текст (DeepSeek)", action: #selector(togglePolish(_:)), keyEquivalent: "")
+        let polish = NSMenuItem(title: "Clean up text (DeepSeek / OpenCode)", action: #selector(togglePolish(_:)), keyEquivalent: "")
         polish.target = self
         polish.state = TextPolisher.isEnabled ? .on : .off
         menu.addItem(polish)
 
 
-        let permissions = NSMenuItem(title: "Проверить разрешения…", action: #selector(showPermissionState), keyEquivalent: "")
+        let permissions = NSMenuItem(title: "Check permissions…", action: #selector(showPermissionState), keyEquivalent: "")
         permissions.target = self
         menu.addItem(permissions)
 
-        let quit = NSMenuItem(title: "Выход", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
 
-        statusItem.menu = menu
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(showMenu)
+        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+    }
+
+    /// We pop the menu up at the cursor ourselves: assigned through statusItem.menu, it showed
+    /// up on another screen than the clicked one when several displays were connected.
+    @objc private func showMenu() {
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
     @objc private func insertLast() {
@@ -404,7 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Ошибки
+    // MARK: - Errors
 
     private func showError(_ title: String, _ message: String) {
         NSApp.activate(ignoringOtherApps: true)

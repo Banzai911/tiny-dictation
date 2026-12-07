@@ -1,4 +1,4 @@
-// Проверка окна подсказки на длинном тексте: показывает панель на две секунды.
+// Checks the HUD with long text: shows the panel for two seconds.
 import AppKit
 
 @main

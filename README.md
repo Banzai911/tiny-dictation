@@ -1,216 +1,245 @@
-<img align="right" width="120" src="assets/icon.png" alt="Иконка Tiny Dictation">
+<img align="right" width="120" src="assets/icon.png" alt="Tiny Dictation icon">
 
 # Tiny Dictation
 
-Диктовка для macOS, которая работает на самом Mac. Зажимаешь правую **Option**, говоришь,
-отпускаешь — текст появляется там, где стоял курсор: в Telegram, браузере, редакторе.
-Без окон с текстом и ручной вставки.
+Push-to-talk dictation for macOS that runs on the Mac itself. Hold the right **Option**
+key, speak, release — the text appears wherever the cursor was: in Telegram, a browser, an
+editor. No window to copy from, no manual paste. The interface is in English; you can dictate
+in Russian or English.
 
-Распознавание — [tinyasr](https://github.com/dkaraush/tinyasr), модель `en-ru-uk`
-(63 млн параметров). Звук не покидает компьютер: модель занимает ~36 МБ на диске
-и ~46 МБ в памяти.
+Speech recognition is [tinyasr](https://github.com/dkaraush/tinyasr) with the `en-ru-uk`
+model (63M parameters). Audio never leaves the machine: the model takes ~36 MB on disk and
+~46 MB in RAM.
 
-[English version →](README.en.md)
+## Features
 
-## Что умеет
+- **Hold right Option** to dictate, ⌥⌘D as a fallback when Input Monitoring is unavailable.
+- **Live transcript** in a floating HUD that follows your speech and shows the last words.
+- **Two recognition passes**: streaming for the live text, full-context over the whole
+  recording after release — the second one is more accurate and gets inserted.
+- **Automatic insertion** into the app that was focused when you started. The clipboard is
+  used as a transport for under a second and then restored.
+- **Russian, English, or both**, switchable from the menu.
+- **Ducks playing audio** during recording and restores the volume afterwards, including
+  the separate call-mode volume of a Bluetooth headset.
+- **Optional cleanup via DeepSeek or OpenCode Go**: removes filler words, fixes punctuation
+  and grammar. It is off by default and is the only step that can send text off the Mac — see
+  [Privacy](#privacy).
+- Menu-bar app: no Dock icon, no settings window.
 
-- **Удержание правой Option** — начать и закончить диктовку. Запасное сочетание ⌥⌘D,
-  если «Мониторинг ввода» недоступен.
-- **Живой текст под экраном**: пока говоришь, видно расшифровку, окно прокручивается
-  за речью и показывает последние слова.
-- **Два прохода распознавания**: потоковый даёт текст во время речи, полноконтекстный
-  перечитывает всю запись после отпускания клавиши — он точнее и вставляется в итоге.
-- **Текст вставляется сам** в приложение, которое было активным в начале диктовки.
-  Буфер обмена используется как транспорт на доли секунды и возвращается обратно.
-- **Русский, English и оба сразу** — переключается в меню.
-- **Приглушает музыку** на время записи и возвращает громкость после.
-- **Необязательная редактура через DeepSeek**: убрать слова-паразиты, поправить знаки
-  и падежи. Без ключа и без сети всё остаётся локальным.
-- Работает в строке меню, без Dock и без окон настроек.
+## Install
 
-## Требования
+There is no ready-made download: you build the app on your own Mac. It takes a few commands
+in Terminal.
 
-- macOS 13 Ventura или новее. Проверено на Apple Silicon; на Intel не проверялось.
-- Rust (`rustup`) — для сборки библиотеки распознавания.
-- Command Line Tools: `xcode-select --install`. Xcode целиком не нужен.
+1. Install Apple's Command Line Tools and wait for the installer to finish:
 
-## Сборка
+   ```bash
+   xcode-select --install
+   ```
+
+2. Install Rust, accept the default options, then close Terminal and open it again:
+
+   ```bash
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
+
+3. On this GitHub page press **Code → Download ZIP** and unpack the archive.
+
+4. In Terminal type `cd ` (with a space), drag the unpacked folder into the window, press
+   Enter, then build. The speech model (~36 MB) is downloaded automatically:
+
+   ```bash
+   ./scripts/build.sh
+   ```
+
+5. Move the app to Applications and start it:
+
+   ```bash
+   cp -R "build/Tiny Dictation.app" /Applications/
+   open "/Applications/Tiny Dictation.app"
+   ```
+
+6. A microphone icon appears in the menu bar. Allow **Microphone** and **Input Monitoring**
+   when asked, then quit the app from its menu and open it again.
+
+7. Click into any text field, hold the right **Option** key, speak, release. On the first
+   dictation allow **Accessibility** so the text can be pasted.
+
+## Requirements
+
+- macOS 13 Ventura or later. Tested on Apple Silicon; Intel is untested.
+- Rust (`rustup`) to build the recognizer.
+- Command Line Tools: `xcode-select --install`. Full Xcode is not needed.
+
+## Build
+
+Clone the repository and run the build script from its root. The first build takes a few
+minutes: the recognizer is compiled in release mode.
 
 ```bash
-git clone https://github.com/<USER>/tiny-dictation-mac.git
-cd tiny-dictation-mac
 ./scripts/build.sh
 ```
 
-Скрипт делает четыре шага:
+The script builds `libtinyasr.a` from the Rust sources, downloads the models into
+`resources/` (checksum-verified, ~35 MB), compiles the Swift app into
+`build/Tiny Dictation.app` and codesigns the bundle with an Apple Development certificate if
+one exists, otherwise ad-hoc.
 
-1. собирает `libtinyasr.a` из Rust-исходников (первый раз это несколько минут);
-2. скачивает модели в `resources/` и сверяет SHA-256 (около 35 МБ);
-3. компилирует Swift-приложение в `build/Tiny Dictation.app`;
-4. подписывает бандл сертификатом Apple Development, если он есть в связке ключей,
-   иначе ad-hoc подписью.
-
-Запуск:
+The bundle is built for the CPU architecture of the Mac it is compiled on and targets macOS 13
+or later.
 
 ```bash
 open "build/Tiny Dictation.app"
 ```
 
-Приложение появится микрофоном в строке меню. Иконки в Dock у него нет — так и задумано.
+A microphone icon appears in the menu bar. There is no Dock icon; that is by design.
 
-### Модели не лежат в репозитории
+### Models are not in the repository
 
-Модель распознавания и Silero VAD вместе весят ~36 МБ и в git не попадают
-(они в `.gitignore`). `scripts/fetch-models.sh` скачивает их из официального
-репозитория tinyasr по **закреплённому коммиту** и проверяет SHA-256 — файл подмены
-или недокачанный архив не пройдёт.
+The recognizer and Silero VAD total ~36 MB and are `.gitignore`d.
+`scripts/fetch-models.sh` downloads them from the official tinyasr repository at a
+**pinned commit** and verifies SHA-256, so a swapped or truncated archive is rejected.
 
 ```bash
-./scripts/fetch-models.sh            # докачать недостающее
-./scripts/fetch-models.sh --force    # перекачать заново
+./scripts/fetch-models.sh            # fetch what is missing
+./scripts/fetch-models.sh --force    # re-download
 MODEL_DIR=/tmp/models ./scripts/fetch-models.sh
 ```
 
-Приложение ищет файлы модели в таком порядке: переменная `TINYASR_MODEL_DIR`,
-`Contents/Resources` внутри бандла, `resources/` рядом с приложением.
+The app looks for the model files in this order: the `TINYASR_MODEL_DIR` variable, the
+bundle's `Contents/Resources`, then `resources/` relative to the current working directory
+(that is what the raw binary uses when it is started from the repository root).
 
-## Разрешения
+## Permissions
 
-Без них диктовка не заработает. Все три выдаются в «Системные настройки →
-Конфиденциальность и безопасность».
+All three are granted in System Settings → Privacy & Security.
 
-| Разрешение | Зачем | Когда просит |
+| Permission | Why | When |
 |---|---|---|
-| **Микрофон** | запись голоса | при первом запуске |
-| **Мониторинг ввода** | ловить удержание правой Option | при первом запуске |
-| **Универсальный доступ** | вставлять текст в активное приложение | при первой диктовке |
+| **Microphone** | recording | first launch |
+| **Input Monitoring** | catching the Option hold | first launch |
+| **Accessibility** | pasting into the active app | first dictation |
 
-После выдачи «Мониторинга ввода» приложение нужно **перезапустить**.
-Проверить статус можно в меню → «Проверить разрешения…».
+Restart the app after granting Input Monitoring. The status is shown by the menu item
+`Check permissions…`.
 
-Подпись важна для разрешений: ad-hoc подпись меняется при каждой пересборке, и macOS
-может попросить их заново. Если подписать `CODESIGN_IDENTITY="Apple Development: …"`
-одним и тем же сертификатом, разрешения переживают пересборку.
+Ad-hoc signing means every rebuild invalidates the signature and macOS may ask for
+permissions again. Signing with one stable `CODESIGN_IDENTITY="Apple Development: …"`
+keeps them across rebuilds.
 
-## Управление
+## Usage
 
-- **Правая Option (удержание)** — диктовка. Отпустил — текст вставлен.
-- **⌥⌘D** — то же самое переключателем, если мониторинг ввода недоступен.
-- **Esc или любая другая клавиша во время удержания** — отмена, текст не вставится.
-- Меню в строке меню: язык, проверка текста, «Вставить последний текст», выход.
+- **Hold right Option** — dictate; release to insert. A tap shorter than 0.3 s is ignored.
+- **⌥⌘D** — toggle dictation instead of holding.
+- **Esc or any other key while holding** — cancel, nothing is inserted.
+- Menu:
+  - `Start dictation` / `Stop and insert` — start dictation or stop and insert;
+  - `Insert last transcript` — insert the last transcript again;
+  - `Language` — Russian, English, or both;
+  - `Clean up text (DeepSeek / OpenCode)` — cleanup on or off;
+  - `Check permissions…` — permission status;
+  - `Quit`.
 
-## Как это работает
+## How it works
 
-### Два прохода распознавания
+**Recognition.** A streaming Zipformer2 transducer decodes 0.3 s chunks while you speak
+(live text). On release, the same model re-reads the whole recording in one pass, which
+disambiguates words that sound alike on a short context; that text is inserted. The full
+pass costs ~0.1 s per 8 s of speech. If it yields nothing (or the recording exceeded five
+minutes), the streaming text is used.
 
-Первый — потоковый: пока говоришь, модель глотает куски по 0,3 секунды и сразу решает,
-что в них за слова; из него берётся живой текст под экраном. Второй запускается, когда
-клавиша отпущена: та же модель получает всю запись целиком и видит фразу от начала
-до конца. Вставляется текст второго прохода, потому что на коротком контексте модель
-путает похожие слова — например слышит «есть ли» как одно «если». Полный проход стоит
-0,1 секунды на восемь секунд речи: 23 секунды диктовки — 0,25 секунды. Если запись
-короче пяти минут и движок вернул пусто, остаётся текст потокового прохода.
+**Audio.** The app records from the system default input. During recording it lowers the
+playback volume to 10% — only if something was playing — and restores it afterwards,
+including a Bluetooth headset's separate call-mode volume. Details go to
+`~/Library/Logs/TinyDictation.log`.
 
-### Микрофон и звук
+**Insertion.** The frontmost app is remembered when dictation starts; the transcript is
+pasted there with ⌘V, and the previous clipboard contents are restored 0.6 s later. A
+trailing space is added so that the next dictation does not stick to this one.
 
-Своего списка микрофонов нет: приложение пишет с того устройства, которое в macOS
-выбрано входом по умолчанию. Пока идёт запись, звук убавляется до 10% — но только
-если до диктовки что-то играло; после отпускания Option громкость возвращается.
-Bluetooth-гарнитура в режиме связи получает отдельную громкость, её приложение тоже
-убавляет и возвращает. Что нашлось, что приглушили и что вернули, видно
-в `~/Library/Logs/TinyDictation.log`.
+### Cleanup (optional)
 
-### Вставка текста
+Cleanup is off by default; turn it on in the menu. The transcript then goes to a language model that returns it tidied
+up: no filler words or repetitions, corrected spelling, punctuation and word forms. The
+meaning, numbers and names are preserved, and the final punctuation mark is taken from the
+recognizer, which heard the intonation. Two channels are tried in turn:
 
-Приложение запоминает активное приложение в момент нажатия Option и после распознавания
-вставляет текст туда сочетанием ⌘V. Буфер обмена на 0,1 секунды становится транспортом,
-затем возвращается прежнее содержимое — вручную копировать ничего не нужно. Курсор
-остаётся после текста, поэтому к вставке добавляется пробел.
+1. The DeepSeek API (`api.deepseek.com`) with a key — see [DeepSeek key](#deepseek-key).
+2. A local OpenCode service, found automatically through the OpenCode CLI, which runs the
+   request on an OpenCode Go subscription.
 
-### Проверка текста (DeepSeek)
+A reply usually takes 1–2 s. If neither channel answers, the raw transcript is inserted.
+Turn `Clean up text (DeepSeek / OpenCode)` off for a fully local pipeline.
 
-В меню есть пункт «Проверять текст (DeepSeek)» — включён по умолчанию. Если настроен
-ключ, расшифровка уходит в DeepSeek и возвращается приведённой в порядок: без
-слов-паразитов и повторов, с исправленной орфографией и знаками. Смысл, цифры и имена
-сохраняются, финальный знак берётся из расшифровки — она слышала интонацию.
+### Privacy
 
-Каналов два: прямой API `api.deepseek.com` (ключ), затем локальный сервис OpenCode
-(подписка OpenCode Go, если он запущен). Ответ обычно занимает 1–2 секунды. Если
-не ответил никто, вставляется исходный текст. Пункт можно выключить — тогда всё
-остаётся полностью локальным.
+Recognition is always local: audio never leaves the Mac. Only the transcript can leave the
+machine, and only after you turn cleanup on and one of its channels is available. No
+telemetry.
 
-### Приватность
+## DeepSeek key
 
-Распознавание всегда идёт на этом Mac. Наружу уходит только текст, и только если
-включена проверка через DeepSeek и настроен хотя бы один её канал. Без ключа и без
-OpenCode приложение ничего не отправляет, даже с включённым пунктом меню.
-Телеметрии нет.
+The key is never stored in the repository or inside the `.app`: the app reads it from the
+environment or from `~/.config/deepseek/deepseek.env` each time it needs it.
 
-## Ключ DeepSeek
-
-В репозитории и внутри `.app` ключа нет и не будет: приложение читает его при запуске.
-
-1. Скопируйте пример и впишите ключ:
-
-   ```bash
-   install -d -m 700 ~/.config/deepseek
-   install -m 600 docs/deepseek.env.example ~/.config/deepseek/deepseek.env
-   $EDITOR ~/.config/deepseek/deepseek.env
-   ```
-
-2. Или задайте переменную окружения `DEEPSEEK_API_KEY` (или `DEEPSEEK_API_KEY_PERS`)
-   при запуске приложения. Переменные имеют приоритет над файлом.
-
-Ключ читается из переменных окружения, затем из `~/.config/deepseek/deepseek.env`.
-Файл закрыт правами `600` и не попадает в git — `.gitignore` исключает `*.env`.
-
-## Структура репозитория
-
-```
-Sources/TinyDictation/   Swift-приложение: меню, запись, HUD, вставка, редактура
-native/tinyasr/          tinyasr (Rust, GPL-3.0) — вендорная копия, см. UPSTREAM.md
-native/lib/              собранная libtinyasr.a (не в git)
-resources/               модели (скачиваются, не в git)
-assets/                  иконка приложения
-scripts/build.sh         сборка .app
-scripts/fetch-models.sh  загрузка моделей с проверкой SHA-256
-scripts/build-tools.sh   сборка отладочных утилит
-scripts/make-icon.py     перерисовка иконки
-tools/                   отладочные прогоны распознавания и HUD
-docs/                    пример конфигурации
+```bash
+install -d -m 700 ~/.config/deepseek
+install -m 600 docs/deepseek.env.example ~/.config/deepseek/deepseek.env
+$EDITOR ~/.config/deepseek/deepseek.env
 ```
 
-`build/` — результат сборки, в git не хранится.
+`DEEPSEEK_API_KEY_PERS` is preferred over `DEEPSEEK_API_KEY`, and a variable from the
+environment wins over the file. Environment variables reach the app only when it is started
+from a terminal, not from Finder. `.gitignore` excludes `*.env`.
 
-## Отладка
+## Repository layout
 
-Собрать утилиты из `tools/` (приложению они не нужны):
+```
+Sources/TinyDictation/   Swift app: menu bar, capture, HUD, insertion, cleanup
+native/tinyasr/          tinyasr (Rust, GPL-3.0), vendored — see UPSTREAM.md
+native/lib/              built libtinyasr.a (not in git)
+resources/               models (downloaded, not in git)
+assets/                  app icon
+scripts/build.sh         build the .app
+scripts/fetch-models.sh  download models with SHA-256 verification
+scripts/build-tools.sh   build the debug utilities
+scripts/make-icon.py     redraw the icon
+tools/                   debug runs: recognition, HUD, clipboard, cleanup
+docs/                    configuration example
+```
+
+`build/` is the build output and is not kept in git.
+
+## Debugging
 
 ```bash
 ./scripts/build-tools.sh
-./build/transcribe resources /path/to/audio.wav ru   # распознавание файла
-./build/filetest   resources /path/to/audio.wav ru   # только полноконтекстный проход
-./build/enginetest resources /path/to/audio.wav      # как в приложении: стрим + полный проход
+./build/transcribe resources /path/to/audio.wav ru   # recognise a file
+./build/filetest   resources /path/to/audio.wav ru   # full-context pass only
+./build/enginetest resources /path/to/audio.wav      # app path: stream + full pass
 ```
 
-`holdtest`, `hudtest`, `cliptest`, `polishtest` проверяют логику удержания, окно подсказки,
-работу с буфером обмена и редактуру текста.
+`holdtest`, `hudtest`, `cliptest` and `polishtest` exercise the hold logic, the HUD, the
+clipboard handling and the cleanup. They are manual checks without assertions: `holdtest`
+and `cliptest` print `OK` or `FAIL`, the others just show or print the result. There is no
+test suite.
 
-## Ограничения
+## Limitations
 
-- Приложение собрано вокруг одной модели `en-ru-uk`; путь к файлу модели зашит в
-  `SpeechEngine`. Другие модели tinyasr потребуют правки кода.
-- Нет установщика и нотаризации Apple: бандл запускается с места сборки.
-  Для раздачи нужна подпись Developer ID и нотаризация.
-- Нет окна настроек: языки и проверка текста переключаются в меню.
-- Редактура через DeepSeek добавляет 1–2 секунды к каждой диктовке.
+- Built around the single `en-ru-uk` model; other tinyasr models need a code change.
+- No installer or Apple notarization; the bundle runs from the build directory.
+- No settings window — languages and cleanup live in the menu.
+- Cleanup adds 1–2 s per dictation.
+- No automated tests.
 
-## Лицензия
+## License
 
-Проект распространяется по **GPL-3.0-or-later**: приложение статически линкуется
-с tinyasr, а тот под GPL-3.0. Полный текст — в [LICENSE](LICENSE).
+**GPL-3.0-or-later** — the app statically links tinyasr, which is GPL-3.0. See [LICENSE](LICENSE).
 
-- [tinyasr](https://github.com/dkaraush/tinyasr) и его модели — GPL-3.0-or-later.
+- [tinyasr](https://github.com/dkaraush/tinyasr) and its models — GPL-3.0-or-later.
 - [Silero VAD](https://github.com/snakers4/silero-vad) — MIT.
-- Модели обучены в том числе на [YODAS v3](https://huggingface.co/datasets/espnet/yodas3)
-  (CC BY 3.0).
+- Models were trained primarily on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0).
+
+Tiny Dictation is an independent project, not affiliated with or endorsed by the authors of
+tinyasr, other projects with similar names, Apple, DeepSeek or OpenCode.

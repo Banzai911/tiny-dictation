@@ -1,14 +1,14 @@
 import CoreAudio
 import Foundation
 
-/// Приглушает звук на время диктовки: музыка не мешает говорить, а в режиме гарнитуры
-/// не звучит громко и «телефонно».
+/// Lowers playback during dictation, so music does not get in the way and does not sound
+/// loud and "telephone-like" in headset mode.
 ///
-/// Тонкость Bluetooth-наушников: у них две независимые громкости — одна для музыки (A2DP),
-/// другая для режима связи (HFP), в который они переходят, пока открыт микрофон. Поэтому
-/// одной установки мало: в момент включения микрофона наушники берут своё сохранённое
-/// значение для режима связи и снова играют громко. Приходится всё время записи следить
-/// за устройством и приглушать каждую громкость, которая появилась.
+/// Bluetooth headphones have two independent volumes: one for music (A2DP) and one for
+/// call mode (HFP), which they enter while the microphone is open. Setting it once is not
+/// enough: when the microphone turns on, the headphones load their saved call-mode value
+/// and play loudly again. So we watch the device for the whole recording and duck every
+/// volume that shows up.
 final class PlaybackDucker {
     private struct Profile {
         let device: AudioDeviceID
@@ -17,23 +17,22 @@ final class PlaybackDucker {
         let ducked: [Float]
     }
 
-    /// До какого уровня приглушаем: 10% от полной громкости устройства.
+    /// Level to duck to: 10% of the device's full volume.
     private static let target: Float = 0.10
     private static let pollInterval: TimeInterval = 0.2
     private static let retryInterval: TimeInterval = 0.5
-    /// Сколько ждём, пока вернётся «музыкальный» профиль наушников после режима связи.
+    /// How long to wait for the headphones' music profile to come back after call mode.
     private static let maxRetries = 120
-    /// Насколько громкость могла измениться сама (человек покрутил ползунок) — тогда
-    /// своё значение не возвращаем.
+    /// How much the volume may drift (the user moved the slider) before we stop restoring
+    /// our value.
     private static let raiseTolerance: Float = 0.05
     private static let defaultsKey = "duckedPlayback"
 
-    /// Идёт диктовка и мы следим за громкостью.
+    /// Dictation is in progress and we are watching the volume.
     private var isDucking = false
-    /// Устройство вывода, которое приглушали последним: чтобы заметить смену и успеть
-    /// приглушить новое.
+    /// The output device ducked last, to notice a switch and duck the new one in time.
     private var lastDevice: AudioDeviceID?
-    /// Профили гарнитуры, которые специально не трогали: A2DP заменится режимом связи.
+    /// Headset profiles left alone on purpose: call mode will replace A2DP.
     private var skipped: Set<String> = []
     private var profiles: [String: Profile] = [:]
     private var pending: [String: Profile] = [:]
@@ -41,20 +40,18 @@ final class PlaybackDucker {
     private var retryTimer: DispatchSourceTimer?
     private var retriesLeft = 0
 
-    /// Приглушить устройство вывода, если с него что-то играет.
+    /// Duck the output device if something is playing through it.
     func duck() {
         guard !isDucking else { return }
+        // Do not drop pending: it holds the original volumes not restored yet.
         stopTimers()
-        if !pending.isEmpty {
-            finishPending()
-        }
         isDucking = true
         lastDevice = nil
         duckCurrentOutput()
         startPollTimer()
     }
 
-    /// Вернуть громкость, которая была до диктовки.
+    /// Restore the volume from before the dictation.
     func restore() {
         guard isDucking else { return }
         isDucking = false
@@ -72,16 +69,15 @@ final class PlaybackDucker {
         }
     }
 
-    /// Если прошлый запуск оборвался на середине диктовки, звук остался приглушённым.
-    /// Возвращаем его при старте — но только если с тех пор громкость не меняли.
+    /// If the previous run stopped mid-dictation, the volume was left lowered. Restore it on
+    /// start, but only if it has not been changed since.
     func restoreLeftoverFromPreviousRun() {
         defer { Self.clearSaved() }
         guard let saved = UserDefaults.standard.dictionary(forKey: Self.defaultsKey),
-              let entries = saved["profiles"] as? [[String: Any]],
-              let output = Self.defaultOutputDevice() else { return }
+              let entries = saved["profiles"] as? [[String: Any]] else { return }
         for entry in entries {
             guard let uid = entry["uid"] as? String,
-                  let device = Self.device(forUID: uid), device == output,
+                  let device = Self.device(forUID: uid),
                   let elements = entry["elements"] as? [Int],
                   let original = entry["original"] as? [Double],
                   let ducked = entry["ducked"] as? [Double],
@@ -95,7 +91,7 @@ final class PlaybackDucker {
         }
     }
 
-    // MARK: - Приглушение
+    // MARK: - Ducking
 
     private func startPollTimer() {
         let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -108,14 +104,14 @@ final class PlaybackDucker {
         pollTimer = timer
     }
 
-    /// Следим за текущим выходом, а не за тем, что был в начале: AirPods на время записи
-    /// уходят в режим связи, а система может и вовсе перевести звук на динамики. В обоих
-    /// случаях появляется новое устройство или новый профиль громкости — его и глушим.
+    /// We follow the current output, not the initial one: AirPods switch to call mode while
+    /// recording, and the system may even move audio to the speakers. Either way a new device
+    /// or volume profile appears, and that is what we duck.
     private func duckCurrentOutput() {
         guard let device = Self.defaultOutputDevice() else { return }
         if device != lastDevice {
             Self.log(
-                "выход: \(Self.describe(device)), профили \(Self.volumeElements(device)), звук идёт: \(Self.isPlaying(device) ? "да" : "нет")"
+                "output: \(Self.describe(device)), volume elements \(Self.volumeElements(device)), playing: \(Self.isPlaying(device) ? "yes" : "no")"
             )
             lastDevice = device
         }
@@ -127,37 +123,64 @@ final class PlaybackDucker {
         let elements = Self.volumeElements(device)
         guard !elements.isEmpty else { return }
         let key = Self.key(device, elements)
-        guard profiles[key] == nil, !skipped.contains(key) else { return }
+        if let profile = profiles[key] {
+            reduck(profile)
+            return
+        }
+        guard !skipped.contains(key) else { return }
 
         if Self.isHeadsetMode(device), elements != [kAudioObjectPropertyElementMain] {
-            // Микрофон и наушники — одно устройство. Как только откроется микрофон, наушники
-            // уйдут в режим связи со своей отдельной громкостью, и музыкальную они не используют.
-            // Её не трогаем: после записи она вернётся на прежний уровень сама. Глушим только
-            // громкость режима связи, когда она появится.
+            // Microphone and headphones are one device. Once the microphone opens, the headphones
+            // enter call mode with its own volume and stop using the music one. We leave the music
+            // volume alone: it comes back by itself after recording. Only the call-mode volume is
+            // ducked, once it appears.
             skipped.insert(key)
-            Self.log("жду режим связи: A2DP-профиль \(Self.describe(device)) не трогаю")
+            Self.log("waiting for headset mode: leaving the A2DP profile of \(Self.describe(device)) alone")
             return
         }
 
+        var duckedElements: [AudioObjectPropertyElement] = []
         var originals: [Float] = []
         var ducked: [Float] = []
+        let unrestored = pending[key]
         for element in elements {
-            guard let value = Self.volume(device, element) else { continue }
+            guard var value = Self.volume(device, element) else { continue }
             let target = min(value, Self.target)
             guard Self.setVolume(device, element, target) else { continue }
+            // Still ducked from the previous dictation — take the original value from there.
+            if let unrestored, let index = unrestored.elements.firstIndex(of: element),
+               value <= unrestored.ducked[index] + Self.raiseTolerance {
+                value = unrestored.originals[index]
+            }
+            duckedElements.append(element)
             originals.append(value)
             ducked.append(target)
         }
         guard !originals.isEmpty else { return }
+        pending.removeValue(forKey: key)
 
-        profiles[key] = Profile(device: device, elements: elements, originals: originals, ducked: ducked)
+        // The profile holds only the ducked elements: elements, original and ducked volumes share
+        // indices, otherwise a skipped channel would get another channel's volume back.
+        profiles[key] = Profile(device: device, elements: duckedElements, originals: originals, ducked: ducked)
         Self.save(Array(profiles.values) + Array(pending.values))
         Self.log(
-            "приглушил \(Self.describe(device)) [\(Self.keyElements(elements))]: \(Self.percent(originals[0])) → \(Self.percent(ducked[0]))"
+            "ducked \(Self.describe(device)) [\(Self.keyElements(duckedElements))]: \(Self.percent(originals[0])) → \(Self.percent(ducked[0]))"
         )
     }
 
-    // MARK: - Возврат громкости
+    /// After the microphone turns on, headphones may put their saved volume back over ours,
+    /// so we keep checking it for the whole recording.
+    private func reduck(_ profile: Profile) {
+        for (index, element) in profile.elements.enumerated() {
+            guard let current = Self.volume(profile.device, element),
+                  current > profile.ducked[index] + Self.raiseTolerance else { continue }
+            if Self.setVolume(profile.device, element, profile.ducked[index]) {
+                Self.log("ducked again \(Self.describe(profile.device)): \(Self.percent(current)) → \(Self.percent(profile.ducked[index]))")
+            }
+        }
+    }
+
+    // MARK: - Restoring
 
     private func startRetryTimer() {
         let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -174,9 +197,9 @@ final class PlaybackDucker {
         retryTimer = timer
     }
 
-    /// Возвращает громкость тех профилей, которые сейчас доступны у своих устройств.
-    /// Например, в режиме связи есть только своя громкость; музыкальная появится позже,
-    /// когда наушники вернутся в обычный режим, — её подхватит повторная попытка.
+    /// Restores the profiles currently available on their devices. In call mode, for example,
+    /// only its own volume exists; the music one appears later, when the headphones return to
+    /// normal mode, and a retry picks it up.
     private func restoreAvailable() {
         guard !pending.isEmpty else { return }
         for (key, profile) in pending {
@@ -184,7 +207,7 @@ final class PlaybackDucker {
             var restored = false
             for (index, element) in profile.elements.enumerated() {
                 guard let current = Self.volume(profile.device, element) else { continue }
-                // Если человек успел сделать громче, чем было до диктовки, — его воля сильнее.
+                // If the user has made it louder than before the dictation, their choice wins.
                 guard current <= profile.originals[index] + Self.raiseTolerance else { continue }
                 if Self.setVolume(profile.device, element, profile.originals[index]) {
                     restored = true
@@ -193,7 +216,7 @@ final class PlaybackDucker {
             pending.removeValue(forKey: key)
             if restored {
                 Self.log(
-                    "вернул \(Self.describe(profile.device)): \(Self.percent(profile.ducked[0])) → \(Self.percent(profile.originals[0]))"
+                    "restored \(Self.describe(profile.device)): \(Self.percent(profile.ducked[0])) → \(Self.percent(profile.originals[0]))"
                 )
             }
         }
@@ -208,14 +231,14 @@ final class PlaybackDucker {
         restoreAvailable()
         if let profile = pending.values.first {
             Self.log(
-                "звук остался на \(Self.percent(profile.ducked[0])): \(Self.describe(profile.device)) так и не вернулось"
+                "volume left at \(Self.percent(profile.ducked[0])): \(Self.describe(profile.device)) did not come back"
             )
         }
         pending = [:]
         Self.clearSaved()
     }
 
-    // MARK: - Таймеры
+    // MARK: - Timers
 
     private func stopPollTimer() {
         pollTimer?.cancel()
@@ -238,8 +261,8 @@ final class PlaybackDucker {
         AudioObjectID(kAudioObjectSystemObject)
     }
 
-    /// Профиль громкости: устройство плюс набор его элементов. У встроенных динамиков
-    /// элемент один, у наушников их два, а в режиме связи появляется третий набор.
+    /// A volume profile: a device plus a set of its elements. Built-in speakers have one
+    /// element, headphones have two, and call mode brings a third set.
     private static func key(_ device: AudioDeviceID, _ elements: [AudioObjectPropertyElement]) -> String {
         "\(device):" + elements.map(String.init).joined(separator: ",")
     }
@@ -253,7 +276,7 @@ final class PlaybackDucker {
     }
 
     private static func describe(_ device: AudioDeviceID) -> String {
-        "\(deviceName(device) ?? "устройство") (id \(device))"
+        "\(deviceName(device) ?? "device") (id \(device))"
     }
 
     private static func deviceName(_ device: AudioDeviceID) -> String? {
@@ -271,8 +294,8 @@ final class PlaybackDucker {
         return name as String
     }
 
-    /// Журнал приглушения: ~/Library/Logs/TinyDictation.log. Пишется только на диктовке
-    /// и только о громкости — что нашлось, что приглушили, что вернули.
+    /// Ducking log: ~/Library/Logs/TinyDictation.log. Written only during dictation and only
+    /// about volume: what was found, ducked and restored.
     private static func log(_ message: String) {
         let file = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/TinyDictation.log")
@@ -285,9 +308,9 @@ final class PlaybackDucker {
         try? text.write(to: file, atomically: true, encoding: .utf8)
     }
 
-    /// Микрофон и наушники — одно и то же Bluetooth-устройство: значит, при записи оно уйдёт
-    /// в режим связи и возьмёт свою громкость для этого режима. У Bluetooth-гарнитуры вход
-    /// и выход — два отдельных устройства с общим корнем в UID: «…:input» и «…:output».
+    /// Microphone and headphones are the same Bluetooth device, so recording will switch it to
+    /// call mode with that mode's volume. A Bluetooth headset exposes input and output as two
+    /// devices sharing a UID root: "…:input" and "…:output".
     private static func isHeadsetMode(_ device: AudioDeviceID) -> Bool {
         guard let outputUID = baseUID(device), let inputDevice = defaultInputDevice(),
               let inputUID = baseUID(inputDevice) else { return false }
@@ -340,9 +363,9 @@ final class PlaybackDucker {
         return device
     }
 
-    /// У встроенных динамиков громкость живёт на главном элементе, у Bluetooth-наушников —
-    /// на каналах, а в режиме связи переезжает на главный. Возвращаем тот набор, который
-    /// устройство поддерживает прямо сейчас.
+    /// Built-in speakers keep the volume on the main element, Bluetooth headphones on the
+    /// channels, and in call mode it moves to the main one. Returns the set the device
+    /// supports right now.
     private static func volumeElements(_ device: AudioDeviceID) -> [AudioObjectPropertyElement] {
         var main = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyVolumeScalar,
@@ -390,7 +413,7 @@ final class PlaybackDucker {
         return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &level) == noErr
     }
 
-    /// Что-то сейчас играет через это устройство?
+    /// Is something playing through this device right now?
     private static func isPlaying(_ device: AudioDeviceID) -> Bool {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,

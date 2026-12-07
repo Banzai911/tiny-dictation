@@ -1,4 +1,4 @@
-# --- Сборка ---------------------------------------------------------------
+# --- Build ----------------------------------------------------------------
 build/
 *.app/
 native/lib/
@@ -6,12 +6,12 @@ native/tinyasr/target/
 .build/
 .swiftpm/
 
-# --- Модели: скачиваются скриптом, в репозитории их нет -------------------
+# --- Models: downloaded by a script, not stored in the repository ---------
 resources/*.tzf
 resources/*.onnx
 native/tinyasr/models/*.gz
 
-# --- Секреты --------------------------------------------------------------
+# --- Secrets --------------------------------------------------------------
 .env
 .env.*
 !.env.example
@@ -19,7 +19,7 @@ native/tinyasr/models/*.gz
 !*.env.example
 deepseek.env
 
-# --- macOS и локальные файлы ---------------------------------------------
+# --- macOS and local files ------------------------------------------------
 .DS_Store
 *.log
 *.wav
@@ -27,3 +27,4 @@ deepseek.env
 .claude/
 .mcp.json
 TASKS.md
+.review-check.md
