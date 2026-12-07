@@ -1,5 +1,5 @@
-// Полноконтекстный прогон распознавания на аудиофайле (тот путь, что tinyasr_file_*).
-// Использование: filetest <модель-директория> <аудиофайл> [языки] [beam]
+// Full-context recognition of an audio file (the tinyasr_file_* path).
+// Usage: filetest <model-dir> <audio-file> [languages] [beam]
 import AVFoundation
 import Foundation
 

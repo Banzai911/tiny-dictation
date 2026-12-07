@@ -1,14 +1,12 @@
 import Foundation
 
-/// Редактура расшифровки через DeepSeek: убирает оговорки и паразитов, склеивает рваные фразы,
-/// расставляет знаки и регистр. Два канала: прямой API DeepSeek по ключу, затем подписка OpenCode Go.
-/// Оба недоступны — возвращается исходный текст.
+/// Cleans up the transcript with DeepSeek: removes slips and filler words, joins broken
+/// phrases, fixes punctuation and case. Two channels: the DeepSeek API with a key, then an
+/// OpenCode Go subscription. If both are unavailable, the original text is returned.
 final class TextPolisher {
     static var isEnabled: Bool {
         get {
-            if UserDefaults.standard.object(forKey: "polishEnabled") == nil {
-                return true
-            }
+            // Off until the user turns it on: cleanup sends the text over the internet.
             return UserDefaults.standard.bool(forKey: "polishEnabled")
         }
         set {
@@ -16,38 +14,57 @@ final class TextPolisher {
         }
     }
 
-    /// Модель подписки OpenCode Go.
+    /// Model of the OpenCode Go subscription.
     private static let subscriptionModel = "deepseek-v4.1-flash"
     private static let subscriptionProvider = "opencode-go"
 
-    /// Прямой API DeepSeek: та же flash-модель, что и в подписке. Размышления выключены —
-    /// для правки текста они не нужны и только добавляют секунды к каждой диктовке.
+    /// Direct DeepSeek API: the same flash model as in the subscription. Reasoning is off —
+    /// text cleanup does not need it and it only adds seconds to every dictation.
     private static let apiModel = "deepseek-flash"
     private static let apiReasoning = "none"
     private static let apiURL = URL(string: "https://api.deepseek.com/chat/completions")!
 
-    /// Пока эта дата не наступила, подписку не дёргаем: сервер уже сказал, что лимит кончился.
-    /// Ограничиваем часовым окном, чтобы подписка вернулась сама, без перезапуска приложения.
+    /// Until this date the subscription is skipped: the server said the limit is used up.
+    /// Capped at an hour, so the subscription comes back without restarting the app.
     private static var subscriptionBlockedUntil: Date?
 
     private static let markCharacters = "?.!"
 
+    /// Total time for both channels: dictation does not wait for cleanup longer than this.
+    private static let deadline: TimeInterval = 6
+
     private let lock = NSLock()
 
-    // MARK: - Публичный вход
+    // MARK: - Public entry point
 
     func polish(_ text: String, language: String, completion: @escaping (String) -> Void) {
         guard text.count < 4000 else {
             completion(text)
             return
         }
-        edit(text, language: language) { result in
-            let fixed = result.map { Self.withFinalMark(of: text, in: $0) } ?? text
-            DispatchQueue.main.async { completion(fixed) }
+        // finished is read and written on the main thread only.
+        var finished = false
+        let finish: (String) -> Void = { final in
+            guard !finished else { return }
+            finished = true
+            completion(final)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.deadline) {
+            if !finished {
+                NSLog("Text cleanup: no answer in time, inserting the raw text")
+            }
+            finish(text)
+        }
+        // Off the main thread: finding the OpenCode service starts a process and waits for it.
+        DispatchQueue.global(qos: .userInitiated).async {
+            self.edit(text, language: language) { result in
+                let fixed = result.map { Self.withFinalMark(of: text, in: $0) } ?? text
+                DispatchQueue.main.async { finish(fixed) }
+            }
         }
     }
 
-    // MARK: - Каналы
+    // MARK: - Channels
 
     private func edit(_ text: String, language: String, completion: @escaping (String?) -> Void) {
         apiEdit(text, language: language) { [weak self] result in
@@ -63,7 +80,7 @@ final class TextPolisher {
         }
     }
 
-    /// Канал 2: локальный сервис OpenCode → подписка OpenCode Go.
+    /// Channel 2: local OpenCode service → OpenCode Go subscription.
     private func subscriptionEdit(
         _ text: String,
         language: String,
@@ -98,7 +115,7 @@ final class TextPolisher {
             guard let self else { return }
 
             if error != nil, retry {
-                // Сервис мог перезапуститься на другом порту — ищем адрес заново.
+                // The service may have restarted on another port — look the address up again.
                 UserDefaults.standard.removeObject(forKey: "opencodeServiceURL")
                 self.subscriptionEdit(text, language: language, retry: false, completion: completion)
                 return
@@ -118,17 +135,17 @@ final class TextPolisher {
                 return
             }
 
-            // Лимит подписки: запоминаем, чтобы не тратить на него время каждую диктовку.
+            // Subscription limit: remember it, so as not to waste time on it at every dictation.
             if status == 429 || payload["reason"] as? String == "rate_limit" {
                 let retryAfter = (payload["retryAfterMs"] as? Double) ?? 3_600_000
                 self.blockSubscription(for: min(retryAfter / 1000, 3600))
-                NSLog("Правка текста: лимит подписки, до следующей попытки час")
+                NSLog("Text cleanup: subscription rate limit, next attempt in an hour")
             }
             completion(nil)
         }.resume()
     }
 
-    /// Канал 1: прямой API DeepSeek по ключу из ~/.config/deepseek/deepseek.env.
+    /// Channel 1: direct DeepSeek API with the key from ~/.config/deepseek/deepseek.env.
     private func apiEdit(_ text: String, language: String, completion: @escaping (String?) -> Void) {
         guard let key = Self.apiKey() else {
             completion(nil)
@@ -165,10 +182,10 @@ final class TextPolisher {
         }.resume()
     }
 
-    // MARK: - Финальный знак
+    // MARK: - Final punctuation mark
 
-    /// Расшифровка слышит интонацию, а модель видит только слова. Поэтому финальный знак
-    /// берём из расшифровки: иначе «ты дома.» превращается в «ты дома?», а вопрос теряет «?».
+    /// The recognizer hears intonation, the model only sees words. So the final mark is taken
+    /// from the transcript: otherwise a statement turns into a question and vice versa.
     private static func withFinalMark(of source: String, in result: String) -> String {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
         let mark: String
@@ -187,7 +204,7 @@ final class TextPolisher {
         return text + mark
     }
 
-    // MARK: - Блокировка подписки
+    // MARK: - Subscription block
 
     private func blockSubscription(for seconds: TimeInterval) {
         lock.lock()
@@ -200,10 +217,10 @@ final class TextPolisher {
         return until > Date()
     }
 
-    // MARK: - Промпт
+    // MARK: - Prompt
 
-    /// Промпт держит модель в роли редактора: без этого она принималась выполнять просьбы
-    /// из самой расшифровки — на «напиши команду для удаления» отвечала «удали, пожалуйста».
+    /// The prompt keeps the model in the editor role: without it the model started carrying out
+    /// requests found in the transcript itself.
     private static func instruction(language: String) -> String {
         if language.hasPrefix("en") {
             return """
@@ -265,7 +282,7 @@ final class TextPolisher {
         """
     }
 
-    /// Модель иногда оборачивает ответ в кавычки или блок кода — снимаем обёртку.
+    /// The model sometimes wraps the reply in quotes or a code block — strip that.
     private static func clean(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -289,9 +306,9 @@ final class TextPolisher {
         return text
     }
 
-    // MARK: - Ключ прямого API
+    // MARK: - Direct API key
 
-    /// В файле ключи лежат под разными именами: берём сначала PERS, иначе безымянный.
+    /// The key may be stored under two names: PERS first, then the plain one.
     private static let keyNames = ["DEEPSEEK_API_KEY_PERS", "DEEPSEEK_API_KEY"]
 
     private static func apiKey() -> String? {
@@ -320,7 +337,7 @@ final class TextPolisher {
         return keyNames.compactMap { values[$0] }.first
     }
 
-    // MARK: - Локальный сервис OpenCode
+    // MARK: - Local OpenCode service
 
     private func serviceURL() -> URL? {
         if let cached = UserDefaults.standard.string(forKey: "opencodeServiceURL"),

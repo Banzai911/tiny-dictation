@@ -1,9 +1,9 @@
 import AppKit
 import ApplicationServices
 
-/// Вставка готового текста в активное приложение сочетанием ⌘V.
-/// Буфер обмена используется как транспорт на доли секунды и восстанавливается.
-/// Требует разрешения «Универсальный доступ» (Accessibility).
+/// Pastes the finished text into the active app with ⌘V.
+/// The clipboard is a transport for a fraction of a second and is then restored.
+/// Requires the Accessibility permission.
 enum TextInserter {
     static var isTrusted: Bool {
         AXIsProcessTrusted()
@@ -14,7 +14,7 @@ enum TextInserter {
         AXIsProcessTrustedWithOptions(options)
     }
 
-    /// Вставляет текст в приложение, которое было активным в начале диктовки.
+    /// Pastes into the app that was active when the dictation started.
     static func insert(_ text: String, target: NSRunningApplication? = nil) {
         guard !text.isEmpty else { return }
 
@@ -37,15 +37,15 @@ enum TextInserter {
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.6) {
-            // Вернуть прежний буфер, если пользователь ничего не скопировал за это время.
-            // Без «Универсального доступа» вставка не сработает — тогда текст остаётся в буфере.
+            // Restore the previous clipboard if the user has copied nothing in the meantime.
+            // Without Accessibility the paste fails — then the text stays on the clipboard.
             guard isTrusted, pasteboard.changeCount == ownChangeCount else { return }
             restore(savedItems, to: pasteboard)
         }
     }
 
-    /// Курсор остаётся после вставки, поэтому следующая диктовка приклеилась бы к точке.
-    /// Пробел едет вместе с текстом в буфере: отдельное нажатие может опередить вставку.
+    /// The cursor stays after the paste, so the next dictation would stick to the period.
+    /// The space travels with the text: a separate keypress could overtake the paste.
     private static func withTrailingSpace(_ text: String) -> String {
         if text.hasSuffix("\n") || text.hasSuffix(" ") {
             return text
@@ -53,7 +53,7 @@ enum TextInserter {
         return text + " "
     }
 
-    /// Копия содержимого буфера по типам: NSPasteboardItem нельзя записать обратно напрямую.
+    /// Copy of the clipboard by type: NSPasteboardItem cannot be written back directly.
     static func snapshot(_ pasteboard: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
         (pasteboard.pasteboardItems ?? []).map { item in
             var stored: [NSPasteboard.PasteboardType: Data] = [:]

@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-/// Глобальный хоткей через Carbon: работает без разрешения «Универсальный доступ».
+/// Global hotkey via Carbon: works without the Accessibility permission.
 final class HotKey {
     private var reference: EventHotKeyRef?
     private var handlerReference: EventHandlerRef?

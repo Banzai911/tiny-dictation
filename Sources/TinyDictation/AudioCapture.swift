@@ -1,13 +1,13 @@
 import AVFoundation
 import Foundation
 
-/// Запись с микрофона и приведение к формату tinyasr: моно, 16 кГц, Float32.
+/// Records the microphone and converts to the tinyasr format: mono, 16 kHz, Float32.
 final class AudioCapture {
-    /// Движок создаётся заново на каждую диктовку: он запоминает формат устройства,
-    /// которое было входом в момент старта. После переключения входа (подключили
-    /// Bluetooth-гарнитуру или, наоборот, сняли её) старый формат даёт тишину —
-    /// движок запускается, но колбэк не приходит. Свежий движок читает формат
-    /// текущего устройства и записывает нормально.
+    /// The engine is recreated for every dictation: it remembers the format of the device
+    /// that was the input when it started. After the input changes (a Bluetooth headset is
+    /// connected or removed) the old format yields silence — the engine runs, but the
+    /// callback never fires. A fresh engine reads the format of the current device and
+    /// records normally.
     private var engine: AVAudioEngine?
     private var converter: AVAudioConverter?
     private var running = false
@@ -44,7 +44,7 @@ final class AudioCapture {
         let inputFormat = input.outputFormat(forBus: 0)
         receivedSamples = 0
         peak = 0
-        inputDescription = String(format: "%.0f Гц, каналов %u", inputFormat.sampleRate, inputFormat.channelCount)
+        inputDescription = String(format: "%.0f Hz, channels: %u", inputFormat.sampleRate, inputFormat.channelCount)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             self.engine = nil
             throw AudioError.noInput
@@ -78,9 +78,9 @@ final class AudioCapture {
         converter = nil
         running = false
         if receivedSamples == 0 {
-            NSLog("Запись: с входа (%@) не пришло ни одного буфера — тишина", inputDescription)
+            NSLog("Recording: no buffers arrived from the input (%@) — silence", inputDescription)
         } else {
-            NSLog("Запись: %@, %ld сэмплов 16 кГц, пик %.3f", inputDescription, receivedSamples, peak)
+            NSLog("Recording: %@, %ld samples at 16 kHz, peak %.3f", inputDescription, receivedSamples, peak)
         }
     }
 
@@ -120,9 +120,9 @@ enum AudioError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noInput:
-            return "Микрофон не найден или недоступен."
+            return "No microphone found, or it is unavailable."
         case .converter:
-            return "Не удалось включить преобразование звука к 16 кГц."
+            return "Could not set up the conversion of the audio to 16 kHz."
         }
     }
 }

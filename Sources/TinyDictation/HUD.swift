@@ -1,7 +1,7 @@
 import AppKit
 
-/// Плавающая подсказка с живым текстом во время диктовки.
-/// Показывает конец расшифровки: при длинной речи видно последние слова, а не начало.
+/// Floating HUD with the live transcript during dictation.
+/// Shows the end of the text: with long speech you see the latest words, not the first.
 final class HUD {
     private let panel: NSPanel
     private let statusLabel: NSTextField
@@ -33,7 +33,7 @@ final class HUD {
         blur.layer?.masksToBounds = true
         panel.contentView = blur
 
-        statusLabel = NSTextField(labelWithString: "Слушаю…")
+        statusLabel = NSTextField(labelWithString: "Listening…")
         statusLabel.frame = NSRect(x: 20, y: height - 30, width: width - 40, height: 18)
         statusLabel.font = .systemFont(ofSize: 11, weight: .medium)
         statusLabel.textColor = .secondaryLabelColor
@@ -67,7 +67,7 @@ final class HUD {
     func show() {
         positionOnActiveScreen()
         textView.string = ""
-        statusLabel.stringValue = "Слушаю…"
+        statusLabel.stringValue = "Listening…"
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
@@ -82,7 +82,7 @@ final class HUD {
     }
 
     func showProcessing() {
-        statusLabel.stringValue = "Редактирую текст…"
+        statusLabel.stringValue = "Cleaning up text…"
     }
 
     func hide() {

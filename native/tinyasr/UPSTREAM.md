@@ -1,29 +1,27 @@
-# tinyasr — вендорная копия
+# tinyasr — vendored copy
 
-Каталог `native/tinyasr` — копия библиотеки [tinyasr](https://github.com/dkaraush/tinyasr)
-без изменений. Она распознаёт речь, всё остальное в репозитории — приложение для macOS.
+`native/tinyasr` is an unmodified copy of the [tinyasr](https://github.com/dkaraush/tinyasr)
+library. It does the speech recognition; everything else in this repository is the macOS app.
 
-- **Коммит:** `074a32767c4e9a1088355399156372b38ee09354` (3 декабря 2026,
-  «Polish, Czech, Slovak language model»).
-- **Лицензия:** GPL-3.0-or-later, текст в `LICENSE` рядом.
-- **Что изменено:** ничего. `src/`, `include/`, `Cargo.toml` и `Cargo.lock` совпадают
-  с upstream побайтово; `target/` и `models/` в git не попадают.
+- **Commit:** `074a32767c4e9a1088355399156372b38ee09354` (3 December 2026,
+  "Polish, Czech, Slovak language model").
+- **License:** GPL-3.0-or-later, see `LICENSE` next to this file.
+- **Changes:** none. `src/`, `include/` and `Cargo.toml` match upstream byte for byte;
+  upstream has no `Cargo.lock`, it was generated locally; `target/` and `models/` are not in git.
 
-Модели (`models/*.gz`) в репозитории не хранятся: их скачивает `scripts/fetch-models.sh`
-по этому же коммиту с проверкой SHA-256.
+The models (`models/*.gz`) are not stored here: `scripts/fetch-models.sh` downloads them at
+the same commit and verifies SHA-256.
 
-## Почему копия, а не git submodule
+## Why a copy and not a git submodule
 
-Так `git clone` и `./scripts/build.sh` работают без `--recursive`; у tinyasr нет внешних
-Rust-зависимостей, поэтому сборка не требует сети (кроме моделей).
+`git clone` and `./scripts/build.sh` work without `--recursive`; tinyasr has no external Rust
+dependencies, so the build needs no network (except for the models).
 
-## Как обновить
+## Updating
 
-1. Заменить `src/`, `include/`, `Cargo.toml`, `Cargo.lock` файлами нового коммита tinyasr.
-2. Обновить хеш коммита здесь и в `scripts/fetch-models.sh`.
-3. Если модели обновились — пересчитать SHA-256 в `scripts/fetch-models.sh`
-   (`shasum -a 256 models/*.gz`).
-4. Пересобрать: `(cd native/tinyasr && cargo build --release --features c-api)`.
+1. Replace `src/`, `include/`, `Cargo.toml` with the files of the new tinyasr commit.
+2. Update the commit hash here and in `scripts/fetch-models.sh`.
+3. If the models changed, recompute SHA-256 in `scripts/fetch-models.sh`.
+4. Rebuild: `(cd native/tinyasr && cargo build --release --features c-api)`.
 
-Заголовок API — `include/tinyasr.h`, копия для Swift лежит в
-`Sources/TinyDictation/tinyasr.h`.
+The API header is `include/tinyasr.h`; the copy used by Swift is `Sources/TinyDictation/tinyasr.h`.

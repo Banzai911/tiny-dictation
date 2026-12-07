@@ -1,5 +1,5 @@
-// Прогон через тот же путь, что в приложении: стрим по кускам, затем полноконтекстный проход.
-// Использование: enginetest <модель-директория> <аудиофайл>
+// Runs the same path as the app: chunked streaming, then the full-context pass.
+// Usage: enginetest <model-dir> <audio-file>
 import AVFoundation
 import Foundation
 
@@ -46,7 +46,7 @@ struct EngineTest {
 
         engine.start(languages: "ru", startLanguage: "ru")
 
-        // Так же, как AudioCapture: куски по 2048 сэмплов.
+        // Same as AudioCapture: chunks of 2048 samples.
         var offset = 0
         while offset < pcm.count {
             let end = min(offset + 2048, pcm.count)
